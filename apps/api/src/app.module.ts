@@ -13,6 +13,7 @@ import { ProfileModule } from './profile/profile.module';
 import { LeaderboardsModule } from './leaderboards/leaderboards.module';
 import { HealthModule } from './health/health.module';
 import { PostgresThrottlerStorage } from './rate-limiting/postgres-throttler.storage';
+import { RateLimitMaintenanceService } from './rate-limiting/rate-limit-maintenance.service';
 
 @Module({
   imports: [
@@ -35,6 +36,9 @@ import { PostgresThrottlerStorage } from './rate-limiting/postgres-throttler.sto
     LeaderboardsModule,
     HealthModule,
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    RateLimitMaintenanceService,
+  ],
 })
 export class AppModule {}

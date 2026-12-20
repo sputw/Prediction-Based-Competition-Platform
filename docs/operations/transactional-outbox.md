@@ -12,10 +12,12 @@ contest results.
 Failures return to PENDING with exponential backoff capped at one hour. After
 eight attempts, events move to DEAD_LETTER and retain the last error.
 
-Before production use, add authenticated dead-letter inspection/replay,
-monitoring for oldest pending age and expired leases, completed-event retention,
-and preferably deploy the worker as a separate process rather than in each API
-replica.
+Operational controls are exposed through ADMIN-only API routes for inspecting
+outbox events and replaying dead-letter events. Replay resets the attempt count,
+clears the previous lease/error, and writes an admin audit record in the same
+transaction. Monitoring for oldest pending age and expired leases, completed-
+event retention, and a separate worker deployment are still required before
+production.
 
 
 ## Current event contract
@@ -28,3 +30,17 @@ The admin endpoint now returns a queued event identifier instead of claiming
 that scoring completed synchronously. If an administrator repeats a
 verification request while the contest remains VERIFIED, the unique dedupe key
 returns the existing event rather than creating a duplicate.
+
+
+## Admin operations
+
+- `GET /api/v1/admin/outbox/events` lists recent events, including payload and
+  last error. Optional query parameters: `status` (PENDING, PROCESSING,
+  COMPLETED, DEAD_LETTER), `limit` (1–100, default 50), and `cursor` (event UUID).
+- `POST /api/v1/admin/outbox/events/:id/replay` requeues only DEAD_LETTER events.
+  It resets attempts to zero and makes the event immediately eligible. The
+  operation is guarded by the ADMIN role and recorded in the immutable admin
+  audit log. Replaying a non-dead-letter event returns a conflict.
+
+Treat payloads and error messages as operational data: restrict access to
+trusted administrators and avoid copying sensitive values into tickets or logs.

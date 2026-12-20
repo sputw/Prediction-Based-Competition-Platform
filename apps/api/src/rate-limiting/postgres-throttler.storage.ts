@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
-import type { ThrottlerStorage, ThrottlerStorageRecord } from '@nestjs/throttler';
+import type { ThrottlerStorage } from '@nestjs/throttler';
 import { PrismaService } from '../database/prisma.service';
+
+interface ThrottlerStorageResult {
+  totalHits: number;
+  timeToExpire: number;
+  isBlocked: boolean;
+  timeToBlockExpire: number;
+}
 
 interface RateLimitRow {
   totalHits: number;
@@ -19,7 +26,7 @@ export class PostgresThrottlerStorage implements ThrottlerStorage {
     limit: number,
     blockDuration: number,
     throttlerName: string,
-  ): Promise<ThrottlerStorageRecord> {
+  ): Promise<ThrottlerStorageResult> {
     const storageKey = createHash('sha256').update(`${throttlerName}:${key}`).digest('hex');
     const rows = await this.prisma.$queryRaw<RateLimitRow[]>`
       WITH upserted AS (

@@ -12,8 +12,9 @@ and block windows.
   its block deadline, even if the request window expires first.
 - The API fails closed if PostgreSQL rate-limit storage fails; it does not
   silently downgrade to per-process memory throttling.
-- Expired rows require periodic pruning by a maintenance worker before
-  high-volume production traffic. Retention/cleanup is a follow-up task.
+- Expired, unblocked rows are pruned in bounded batches at startup and every
+  five minutes. `FOR UPDATE SKIP LOCKED` allows multiple API replicas to run
+  cleanup without contending for the same rows.
 
 This implementation uses PostgreSQL, which the API already requires. Redis
 remains available in local Compose for future caching and queue workloads.

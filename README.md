@@ -1,66 +1,75 @@
 # Prediction-Based Competition Platform
 
-A free-to-participate prediction competition platform. Users submit predictions on real-world events, earn non-transferable virtual points, and compete on time-bounded leaderboards. The product is funded by advertising and sponsorships—not user deposits or paid entries.
+A free-to-participate prediction competition platform. Users predict real-world outcomes, earn non-transferable virtual points, and compete on leaderboards. Revenue is advertising- and sponsor-funded, never user-funded.
 
-> **Compliance gate:** Cash-equivalent prizes, sponsor-funded rewards, promotional contests, and advertising integrations must remain disabled until qualified Indian counsel has reviewed the final mechanics and confirmed applicable legal, tax, consumer-protection, privacy, and advertising requirements.
+> **Compliance gate:** Do not activate cash-equivalent prizes, sponsor rewards, promotional contests, or related campaigns until qualified Indian counsel has reviewed the exact mechanics and documented applicable legal, tax, privacy, consumer-protection, and advertising requirements.
 
-## Product principles
+## Product invariants
 
-- Free participation; no deposits, entry fees, wagers, or paid predictions.
-- Virtual points are non-purchasable, non-transferable, and non-redeemable.
-- Every contest has published rules, a prediction deadline, a result source, and an auditable scoring rule.
-- Result verification and scoring are idempotent and auditable.
-- Mobile number is the sole user authentication identifier; OTP is mandatory.
-- Personal data is minimized and protected.
+- No deposits, entry fees, wagers, paid predictions, or point purchases.
+- Points are virtual, non-transferable, and non-redeemable.
+- Mobile number + OTP is the only participant authentication method.
+- Phone numbers are private and never returned in public profile responses.
+- Contest rules, lock times, result sources, scoring, and tie-breaks are transparent.
+- Rewards remain disabled until documented legal clearance.
 
-## Technology baseline
+## Technology
 
-- **Web:** Next.js (App Router), TypeScript, responsive UI.
-- **API:** Node.js, TypeScript, NestJS, REST/OpenAPI.
-- **Data:** PostgreSQL, Prisma ORM, migrations.
-- **Async work:** Redis + BullMQ.
-- **Testing:** Vitest/Jest, Supertest, Playwright.
-- **Quality:** ESLint, Prettier, type checking, GitHub Actions.
-- **Runtime:** Docker Compose for local development; managed cloud services for production.
+- Web: Next.js App Router, React, TypeScript.
+- API: NestJS, Node.js, TypeScript, REST.
+- Data: PostgreSQL, Prisma.
+- Async/cache: Redis and BullMQ (planned worker integration).
+- Tests: Jest/Supertest, Playwright (phased).
+- Tooling: npm workspaces, ESLint, Prettier, GitHub Actions.
+- Local infrastructure: Docker Compose.
 
-Start with a modular monolith. Keep domain boundaries explicit; extract services only when scale and operational needs justify it.
+The initial architecture is a modular monolith with explicit domain boundaries. Avoid premature microservices.
 
 ## Repository layout
 
 ```
-apps/api/                 NestJS REST API
+apps/api/                 NestJS API
 apps/web/                 Next.js web application
-packages/config/          Shared tooling configuration
-packages/contracts/       Shared API/domain contracts
+packages/contracts/       Shared API/domain types
 packages/database/        Prisma schema and migrations
-docs/architecture/        Architecture decisions and diagrams
-docs/product/             Requirements and domain rules
-docs/security/            Threat model and controls
-docs/operations/          Setup, deployment and runbooks
+docs/                     Product, architecture, security, operations
 .github/workflows/        CI
 ```
 
-## Getting started
+## Local setup
 
-The initial commit establishes architecture, documentation, repository conventions, and local dependencies. Application packages are added in staged increments.
+Requirements: Node.js 22+, npm 10+, Docker Compose.
 
-1. Install Node.js 22+, pnpm 10+, and Docker.
-2. Copy `.env.example` to `.env` (local only).
-3. Start dependencies: `docker compose up -d`.
-4. Install packages: `pnpm install`.
-5. Run checks: `pnpm lint`, `pnpm typecheck`, and `pnpm test`.
+```bash
+cp .env.example .env
+docker compose up -d
+npm ci
+npm run db:generate
+npm run db:migrate:deploy
+npm run dev
+```
 
-See [local development](docs/operations/local-development.md).
+Run the API separately with `npm run dev:api`. The API listens on port 4000; web development uses Next.js defaults. The development OTP adapter logs codes locally and refuses to run in production. Production startup intentionally fails until a real OTP delivery provider is configured.
+
+## Quality checks
+
+```bash
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
 
 ## Engineering standards
 
-- Small, reviewable pull requests; protect `main`.
-- Never commit secrets or real personal data.
-- Validate every API boundary and authorize every privileged action.
-- Store timestamps in UTC; define leaderboard periods explicitly.
-- Enforce uniqueness and idempotency in the database, not only application code.
-- Keep point-ledger entries append-only; correct with compensating entries.
-- Audit administrative actions and result changes.
-- Test authorization, deadline races, idempotency, scoring, and period boundaries.
+- Keep changes small and reviewable; protect `main`.
+- Never commit credentials, OTPs, real phone numbers, or production data.
+- Validate input and authorize every privileged operation at the API boundary.
+- Enforce idempotency and uniqueness in PostgreSQL, not only in application code.
+- Use UTC for storage and explicit platform timezone boundaries for leaderboards.
+- Point ledger is append-only; corrections use compensating entries.
+- Audit admin actions and result verification.
+- Test deadline races, duplicate submissions, scoring idempotency, and period boundaries.
 
-See [delivery roadmap](docs/product/roadmap.md).
+See [product requirements](docs/product/requirements.md), [architecture](docs/architecture/overview.md), [roadmap](docs/product/roadmap.md), and [local development](docs/operations/local-development.md).

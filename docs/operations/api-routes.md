@@ -17,7 +17,7 @@ Base URL: `/api/v1`. Interactive OpenAPI documentation: `/api/docs`.
 | GET | `/me/predictions` | Session cookie | Prediction history |
 | GET | `/leaderboards/:period` | Public | Daily, weekly or monthly leaderboard |
 | POST | `/admin/contests` | ADMIN | Create contest |
-| POST | `/admin/contests/:id/result/verify` | ADMIN | Verify result and trigger scoring |
+| POST | `/admin/contests/:id/result/verify` | ADMIN | Verify result and enqueue asynchronous scoring; returns `queued` and `eventId` |
 | GET | `/ads/:placement` | Public | Active sponsor campaigns for placement |
 | POST | `/ads/:id/impression` | Public, throttled | Record deduplicated impression |
 | POST | `/ads/:id/click` | Public, throttled | Record deduplicated click |

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUserId } from '../auth/current-user.decorator';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -20,7 +20,7 @@ export class AdminController {
   }
 
   @Post('outbox/events/:id/replay')
-  replayOutboxEvent(@CurrentUserId() actorUserId: string, @Param('id') eventId: string) {
+  replayOutboxEvent(@CurrentUserId() actorUserId: string, @Param('id', new ParseUUIDPipe()) eventId: string) {
     return this.adminService.replayDeadLetter(actorUserId, eventId);
   }
 

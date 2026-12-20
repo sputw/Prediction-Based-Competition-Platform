@@ -1,14 +1,14 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ContestCategory, ContestStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
-import { ScoringService } from '../scoring/scoring.service';
+import { OutboxService } from '../outbox/outbox.service';
 import { CreateContestDto } from './dto/create-contest.dto';
 
 @Injectable()
 export class AdminService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly scoring: ScoringService,
+    private readonly outbox: OutboxService,
   ) {}
 
   async createContest(actorUserId: string, dto: CreateContestDto) {
@@ -62,15 +62,26 @@ export class AdminService {
   async verifyResult(actorUserId: string, contestId: string, result: unknown) {
     const contest = await this.prisma.contest.findUnique({ where: { id: contestId } });
     if (!contest) throw new NotFoundException('Contest not found');
-    if (contest.status === 'SCORED') return { scored: 0 };
+    if (contest.status === 'SCORED') return { queued: false, scored: 0 };
+    const dedupeKey = contestId + ':verified:v' + contest.scoringVersion;
     if (contest.status === 'VERIFIED') {
-      return this.scoring.scoreVerifiedContest(contestId);
+      const event = await this.prisma.outboxEvent.upsert({
+        where: { dedupeKey },
+        create: {
+          eventType: 'CONTEST_RESULT_VERIFIED',
+          aggregateId: contestId,
+          payload: { contestId, scoringVersion: contest.scoringVersion },
+          dedupeKey,
+        },
+        update: {},
+      });
+      return { queued: true, eventId: event.id };
     }
     if (contest.locksAt > new Date() || !['SCHEDULED', 'OPEN', 'LOCKED', 'PENDING_RESULT', 'RESULT_PROPOSED'].includes(contest.status)) {
       throw new BadRequestException('Contest must be locked before its result can be verified');
     }
 
-    await this.prisma.$transaction(async (tx) => {
+    const event = await this.prisma.$transaction(async (tx) => {
       await tx.contest.update({
         where: { id: contestId },
         data: {
@@ -89,8 +100,14 @@ export class AdminService {
           after: { status: ContestStatus.VERIFIED, verifiedResult: result as Prisma.InputJsonValue },
         },
       });
+      return this.outbox.enqueue(tx, {
+        eventType: 'CONTEST_RESULT_VERIFIED',
+        aggregateId: contestId,
+        payload: { contestId, scoringVersion: contest.scoringVersion },
+        dedupeKey,
+      });
     });
 
-    return this.scoring.scoreVerifiedContest(contestId);
+    return { queued: true, eventId: event.id };
   }
 }

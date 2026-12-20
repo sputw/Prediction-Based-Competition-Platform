@@ -1,0 +1,32 @@
+# Architecture Overview
+
+## Approach
+Begin with a modular monolith. A single API owns domain transactions; workers handle OTP delivery, scoring, and leaderboard aggregation. Keep module boundaries explicit and extract services only when operationally justified.
+
+## Components
+- Web: Next.js App Router, TypeScript, accessible responsive UI.
+- API: NestJS REST, DTO validation, OpenAPI, auth guards, request IDs.
+- Identity: phone normalization, OTP challenge lifecycle, sessions.
+- Contest: categories, lifecycle, result sources.
+- Prediction: submission versions, deadline enforcement, idempotency.
+- Scoring: immutable rule versions, deterministic evaluator, point ledger.
+- Leaderboard: period definitions, aggregates, tie-breaking.
+- Advertising: placements and privacy-safe measurement.
+- Administration: RBAC, moderation, audit.
+- Infrastructure: PostgreSQL source of truth, Redis queues/cache/rate limits, object storage.
+
+## Consistency
+PostgreSQL is authoritative. Use transactions for prediction writes and ledger posting; database uniqueness is the final concurrency guard. Redis is never authoritative for points or verified outcomes. Use a transactional outbox for worker events. Workers must be idempotent, retry transient failures with bounded backoff, and expose poison jobs for operator intervention.
+
+## Security
+OTPs are stored as keyed hashes, never plaintext. Public profile DTOs exclude phone numbers. Admin/verifier roles are least-privilege and audited. State transitions validate actor, state, and time server-side. Production secrets come from a secret manager. Browser sessions should use Secure, HttpOnly, SameSite cookies with CSRF protections.
+
+## Initial deployment
+CDN/WAF → Next.js web → API → PostgreSQL/Redis; separate worker process consumes queues. Production data services use private networking, encrypted backups, central logs, metrics, tracing, and tested restore procedures.
+
+## Decisions
+1. Modular monolith before microservices.
+2. PostgreSQL point ledger is authoritative.
+3. OTP provider is abstracted for portability.
+4. Scoring rules are immutable after contest opening.
+5. Rewards remain feature-flagged OFF pending compliance sign-off.

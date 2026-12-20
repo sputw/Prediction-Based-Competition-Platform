@@ -12,6 +12,7 @@ import { PredictionsModule } from './contests/predictions.module';
 import { ProfileModule } from './profile/profile.module';
 import { LeaderboardsModule } from './leaderboards/leaderboards.module';
 import { HealthModule } from './health/health.module';
+import { OutboxModule } from './outbox/outbox.module';
 import { PostgresThrottlerStorage } from './rate-limiting/postgres-throttler.storage';
 import { RateLimitMaintenanceService } from './rate-limiting/rate-limit-maintenance.service';
 
@@ -35,6 +36,7 @@ import { RateLimitMaintenanceService } from './rate-limiting/rate-limit-maintena
     AdsModule,
     LeaderboardsModule,
     HealthModule,
+    OutboxModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

@@ -30,3 +30,8 @@ CDN/WAF → Next.js web → API → PostgreSQL/Redis; separate worker process co
 3. OTP provider is abstracted for portability; production provider integration remains a release gate.
 4. Scoring rules are immutable after contest opening.
 5. Rewards remain feature-flagged OFF pending compliance sign-off.
+
+
+## Transactional outbox
+
+Contest result verification writes the verified result, admin audit record, and a uniquely keyed `CONTEST_RESULT_VERIFIED` outbox event in one PostgreSQL transaction. A leased worker claims events with `FOR UPDATE SKIP LOCKED`, renews leases while processing, retries failures with bounded exponential backoff, and dead-letters events after eight attempts. Scoring remains idempotent through the existing contest status and unique point-ledger reference keys. Delivery is at-least-once; dead-letter replay, metrics/alerts, retention, and a separately deployed worker remain production follow-ups.

@@ -12,13 +12,15 @@ export class OutboxService {
       dedupeKey: string;
     },
   ): Promise<OutboxEvent> {
-    return tx.outboxEvent.create({
-      data: {
+    return tx.outboxEvent.upsert({
+      where: { dedupeKey: input.dedupeKey },
+      create: {
         eventType: input.eventType,
         aggregateId: input.aggregateId,
         payload: input.payload,
         dedupeKey: input.dedupeKey,
       },
+      update: {},
     });
   }
 }

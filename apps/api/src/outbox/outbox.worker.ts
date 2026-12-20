@@ -72,6 +72,23 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   private async processOne(event: ClaimedOutboxEvent): Promise<void> {
+    const heartbeat = setInterval(() => {
+      void this.prisma.outboxEvent.updateMany({
+        where: {
+          id: event.id,
+          status: OutboxEventStatus.PROCESSING,
+          lockedBy: this.workerId,
+        },
+        data: { lockedAt: new Date() },
+      }).catch((error: unknown) => {
+        this.logger.error(
+          'Unable to renew outbox lease for ' + event.id,
+          error instanceof Error ? error.stack : String(error),
+        );
+      });
+    }, 15_000);
+    heartbeat.unref();
+
     try {
       await this.dispatch(event);
       await this.prisma.outboxEvent.updateMany({
@@ -91,6 +108,8 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
         },
       });
       this.logger.error('Outbox event ' + event.id + ' failed on attempt ' + event.attempts + (deadLetter ? ' and was dead-lettered' : '') + ': ' + message);
+    } finally {
+      clearInterval(heartbeat);
     }
   }
 

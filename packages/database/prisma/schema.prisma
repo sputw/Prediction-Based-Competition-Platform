@@ -1,0 +1,221 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+enum ContestStatus {
+  DRAFT
+  SCHEDULED
+  OPEN
+  LOCKED
+  PENDING_RESULT
+  RESULT_PROPOSED
+  VERIFIED
+  SCORED
+  ARCHIVED
+}
+enum ContestCategory {
+  CRICKET
+  FOOTBALL
+  OTHER_SPORTS
+  TECHNOLOGY
+  ENTERTAINMENT
+  GENERAL_KNOWLEDGE
+  CURRENT_AFFAIRS
+}
+enum PredictionStatus {
+  ACTIVE
+  SUPERSEDED
+  INVALIDATED
+}
+enum LedgerEntryType {
+  EARNED
+  ADJUSTMENT
+  REVERSAL
+}
+
+model User {
+  id              String     @id @default(uuid()) @db.Uuid
+  phoneE164       String     @unique @map("phone_e164") @db.VarChar(16)
+  phoneVerifiedAt DateTime?  @map("phone_verified_at") @db.Timestamptz(6)
+  displayName     String     @map("display_name") @db.VarChar(40)
+  avatarUrl       String?    @map("avatar_url")
+  status          UserStatus @default(ACTIVE)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  predictions     Prediction[]
+  ledgerEntries   PointLedgerEntry[]
+  sessions        UserSession[]
+  roles           UserRole[]
+  @@map("users")
+}
+
+model UserSession {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.VarChar(128)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, expiresAt])
+  @@map("user_sessions")
+}
+
+model UserRole {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      String   @db.VarChar(40)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([userId, role])
+  @@map("user_roles")
+}
+
+model OtpChallenge {
+  id         String    @id @default(uuid()) @db.Uuid
+  phoneE164  String    @map("phone_e164") @db.VarChar(16)
+  codeHash   String    @map("code_hash") @db.VarChar(128)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(6)
+  attempts   Int       @default(0)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@index([phoneE164, createdAt])
+  @@map("otp_challenges")
+}
+
+model Category {
+  id        String          @id @default(uuid()) @db.Uuid
+  key       ContestCategory @unique
+  label     String          @db.VarChar(80)
+  isActive  Boolean         @default(true) @map("is_active")
+  contests  Contest[]
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@map("categories")
+}
+
+model Contest {
+  id             String        @id @default(uuid()) @db.Uuid
+  slug           String        @unique @db.VarChar(120)
+  title          String        @db.VarChar(180)
+  description    String?       @db.Text
+  categoryId     String        @map("category_id") @db.Uuid
+  category       Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  status         ContestStatus @default(DRAFT)
+  opensAt        DateTime      @map("opens_at") @db.Timestamptz(6)
+  locksAt        DateTime      @map("locks_at") @db.Timestamptz(6)
+  scoringRule    Json          @map("scoring_rule")
+  scoringVersion Int           @default(1) @map("scoring_version")
+  resultSource   String        @map("result_source") @db.VarChar(500)
+  verifiedResult Json?         @map("verified_result")
+  verifiedAt     DateTime?     @map("verified_at") @db.Timestamptz(6)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  predictions    Prediction[]
+  ledgerEntries  PointLedgerEntry[]
+  @@index([status, opensAt, locksAt])
+  @@index([categoryId, status])
+  @@map("contests")
+}
+
+model Prediction {
+  id             String           @id @default(uuid()) @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  contestId      String           @map("contest_id") @db.Uuid
+  version        Int              @default(1)
+  payload        Json
+  status         PredictionStatus @default(ACTIVE)
+  isCorrect      Boolean?         @map("is_correct")
+  awardedPoints  Int?              @map("awarded_points")
+  idempotencyKey String           @map("idempotency_key") @db.VarChar(100)
+  submittedAt    DateTime         @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  contest        Contest          @relation(fields: [contestId], references: [id], onDelete: Restrict)
+  @@unique([userId, contestId, version])
+  @@unique([userId, idempotencyKey])
+  @@index([contestId, status])
+  @@map("predictions")
+}
+
+model PointLedgerEntry {
+  id             String          @id @default(uuid()) @db.Uuid
+  userId         String          @map("user_id") @db.Uuid
+  contestId      String          @map("contest_id") @db.Uuid
+  type           LedgerEntryType
+  points         Int
+  scoringVersion Int             @map("scoring_version")
+  referenceKey   String          @unique @map("reference_key") @db.VarChar(160)
+  explanation    String          @db.VarChar(500)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  contest        Contest         @relation(fields: [contestId], references: [id], onDelete: Restrict)
+  @@index([userId, createdAt])
+  @@index([contestId, userId])
+  @@map("point_ledger_entries")
+}
+
+model AdminAuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String   @map("actor_user_id") @db.Uuid
+  action      String   @db.VarChar(100)
+  entityType  String   @map("entity_type") @db.VarChar(80)
+  entityId    String   @map("entity_id") @db.VarChar(100)
+  before      Json?
+  after       Json?
+  requestId   String?  @map("request_id") @db.VarChar(100)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
+  @@map("admin_audit_logs")
+}
+
+enum AdCampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+}
+
+enum AdEventType {
+  IMPRESSION
+  CLICK
+}
+
+model AdCampaign {
+  id          String           @id @default(uuid()) @db.Uuid
+  sponsorName String           @map("sponsor_name") @db.VarChar(120)
+  title       String           @db.VarChar(180)
+  creativeUrl String           @map("creative_url") @db.VarChar(1000)
+  targetUrl   String           @map("target_url") @db.VarChar(1000)
+  placement   String           @db.VarChar(40)
+  status      AdCampaignStatus @default(DRAFT)
+  startsAt    DateTime         @map("starts_at") @db.Timestamptz(6)
+  endsAt      DateTime         @map("ends_at") @db.Timestamptz(6)
+  cpmPaise    Int              @default(0) @map("cpm_paise")
+  cpcPaise    Int              @default(0) @map("cpc_paise")
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  events      AdEvent[]
+  @@index([status, placement, startsAt, endsAt])
+  @@map("ad_campaigns")
+}
+
+model AdEvent {
+  id         String       @id @default(uuid()) @db.Uuid
+  campaignId String       @map("campaign_id") @db.Uuid
+  eventType  AdEventType  @map("event_type")
+  dedupeKey  String       @unique @map("dedupe_key") @db.VarChar(180)
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  campaign   AdCampaign  @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  @@index([campaignId, eventType, createdAt])
+  @@map("ad_events")
+}

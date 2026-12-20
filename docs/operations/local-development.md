@@ -1,26 +1,35 @@
 # Local Development
 
 ## Prerequisites
-Node.js 22+, pnpm 10+, Docker Engine/Desktop with Compose.
+Node.js 22+, npm 10+, Docker Engine/Desktop with Compose.
 
-## Start local services
+## Start dependencies
 ```bash
 cp .env.example .env
 docker compose up -d
 docker compose ps
 ```
 
-PostgreSQL binds to 127.0.0.1:5432; Redis binds to 127.0.0.1:6379. The included credentials are local-only.
+PostgreSQL binds to 127.0.0.1:5432 and Redis binds to 127.0.0.1:6379. Credentials in Compose are local-only.
 
-## Workspace commands
+## Install and run
 ```bash
-pnpm install
-pnpm lint
-pnpm typecheck
-pnpm test
+npm ci
+npm run db:generate
+npm run db:migrate:deploy
+npm run dev       # Next.js web
+npm run dev:api   # NestJS API in another terminal
 ```
 
-Application packages are introduced incrementally. Until then, recursive scripts may have no package tasks to execute.
+The API listens on port 4000. The web app uses the Next.js development server defaults. The development OTP adapter logs codes locally and is intentionally unavailable in production; production startup fails until a real delivery provider is configured.
 
-## Configuration and data
-Commit only placeholder environment templates. Never commit provider credentials, JWT secrets, real mobile numbers, OTPs, or production data. Use reviewed forward-only migrations. Backups must be tested by restore drills.
+## Quality checks
+```bash
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+CI installs from the committed npm lockfile and applies migrations against a real PostgreSQL service. Never commit secrets. Use reviewed forward-only database migrations and periodically test backup restoration.

@@ -16,17 +16,17 @@ Begin with a modular monolith. A single API owns domain transactions; workers ha
 - Infrastructure: PostgreSQL source of truth, Redis queues/cache/rate limits, object storage.
 
 ## Consistency
-PostgreSQL is authoritative. Use transactions for prediction writes and ledger posting; database uniqueness is the final concurrency guard. Redis is never authoritative for points or verified outcomes. Use a transactional outbox for worker events. Workers must be idempotent, retry transient failures with bounded backoff, and expose poison jobs for operator intervention.
+PostgreSQL is authoritative. Use transactions for prediction writes and ledger posting; database uniqueness is the final concurrency guard. Point-ledger and admin-audit rows are append-only at the database layer; corrections use compensating entries. Redis is never authoritative for points or verified outcomes. Use a transactional outbox for worker events. Workers must be idempotent, retry transient failures with bounded backoff, and expose poison jobs for operator intervention.
 
 ## Security
-OTPs are stored as keyed hashes, never plaintext. Public profile DTOs exclude phone numbers. Admin/verifier roles are least-privilege and audited. State transitions validate actor, state, and time server-side. Production secrets come from a secret manager. Browser sessions should use Secure, HttpOnly, SameSite cookies with CSRF protections.
+OTPs are stored as keyed hashes, never plaintext. Public profile DTOs exclude phone numbers. Phone-number changes require proof of control of both the current and replacement numbers. Admin/verifier roles are least-privilege and audited. State transitions validate actor, state, and time server-side. Browser cookie sessions use HttpOnly/SameSite settings and reject untrusted origins and cross-site mutation requests. The development OTP adapter is blocked in production; production must configure a real provider before startup. Production secrets come from a secret manager.
 
 ## Initial deployment
 CDN/WAF → Next.js web → API → PostgreSQL/Redis; separate worker process consumes queues. Production data services use private networking, encrypted backups, central logs, metrics, tracing, and tested restore procedures.
 
 ## Decisions
 1. Modular monolith before microservices.
-2. PostgreSQL point ledger is authoritative.
-3. OTP provider is abstracted for portability.
+2. PostgreSQL point ledger is authoritative and append-only.
+3. OTP provider is abstracted for portability; production provider integration remains a release gate.
 4. Scoring rules are immutable after contest opening.
 5. Rewards remain feature-flagged OFF pending compliance sign-off.

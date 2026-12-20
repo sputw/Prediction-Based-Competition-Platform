@@ -16,3 +16,15 @@ Before production use, add authenticated dead-letter inspection/replay,
 monitoring for oldest pending age and expired leases, completed-event retention,
 and preferably deploy the worker as a separate process rather than in each API
 replica.
+
+
+## Current event contract
+
+| Event | Producer | Consumer | Idempotency |
+|---|---|---|---|
+| `CONTEST_RESULT_VERIFIED` | Admin result-verification transaction | Existing scoring service | Contest scoring status and unique ledger reference keys |
+
+The admin endpoint now returns a queued event identifier instead of claiming
+that scoring completed synchronously. If an administrator repeats a
+verification request while the contest remains VERIFIED, the unique dedupe key
+returns the existing event rather than creating a duplicate.

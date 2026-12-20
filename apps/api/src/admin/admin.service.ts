@@ -1,14 +1,15 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { ContestCategory, ContestStatus, Prisma } from '@prisma/client';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ContestCategory, ContestStatus, OutboxEventStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
-import { ScoringService } from '../scoring/scoring.service';
+import { OutboxService } from '../outbox/outbox.service';
 import { CreateContestDto } from './dto/create-contest.dto';
+import { ListOutboxEventsDto } from './dto/list-outbox-events.dto';
 
 @Injectable()
 export class AdminService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly scoring: ScoringService,
+    private readonly outbox: OutboxService,
   ) {}
 
   async createContest(actorUserId: string, dto: CreateContestDto) {
@@ -59,18 +60,90 @@ export class AdminService {
     });
   }
 
+  async listOutboxEvents(query: ListOutboxEventsDto) {
+    const events = await this.prisma.outboxEvent.findMany({
+      where: query.status ? { status: query.status } : {},
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: query.limit,
+      ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
+      select: {
+        id: true,
+        eventType: true,
+        aggregateId: true,
+        payload: true,
+        status: true,
+        attempts: true,
+        availableAt: true,
+        lockedAt: true,
+        lockedBy: true,
+        lastError: true,
+        createdAt: true,
+        completedAt: true,
+      },
+    });
+    return {
+      items: events,
+      nextCursor: events.length === query.limit ? events[events.length - 1]?.id ?? null : null,
+    };
+  }
+
+  async replayDeadLetter(actorUserId: string, eventId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const event = await tx.outboxEvent.findUnique({ where: { id: eventId } });
+      if (!event) throw new NotFoundException('Outbox event not found');
+      if (event.status !== OutboxEventStatus.DEAD_LETTER) {
+        throw new ConflictException('Only dead-letter events can be replayed');
+      }
+      const updated = await tx.outboxEvent.updateMany({
+        where: { id: eventId, status: OutboxEventStatus.DEAD_LETTER },
+        data: {
+          status: OutboxEventStatus.PENDING,
+          attempts: 0,
+          availableAt: new Date(),
+          lockedAt: null,
+          lockedBy: null,
+          lastError: null,
+          completedAt: null,
+        },
+      });
+      if (updated.count !== 1) throw new ConflictException('Outbox event is no longer eligible for replay');
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId,
+          action: 'OUTBOX_EVENT_REPLAYED',
+          entityType: 'OUTBOX_EVENT',
+          entityId: eventId,
+          before: { status: event.status, attempts: event.attempts, lastError: event.lastError },
+          after: { status: OutboxEventStatus.PENDING, attempts: 0 },
+        },
+      });
+      return { queued: true, eventId };
+    });
+  }
+
   async verifyResult(actorUserId: string, contestId: string, result: unknown) {
     const contest = await this.prisma.contest.findUnique({ where: { id: contestId } });
     if (!contest) throw new NotFoundException('Contest not found');
-    if (contest.status === 'SCORED') return { scored: 0 };
+    if (contest.status === 'SCORED') return { queued: false, scored: 0 };
+    const dedupeKey = contestId + ':verified:v' + contest.scoringVersion;
     if (contest.status === 'VERIFIED') {
-      return this.scoring.scoreVerifiedContest(contestId);
+      const event = await this.prisma.outboxEvent.upsert({
+        where: { dedupeKey },
+        create: {
+          eventType: 'CONTEST_RESULT_VERIFIED',
+          aggregateId: contestId,
+          payload: { contestId, scoringVersion: contest.scoringVersion },
+          dedupeKey,
+        },
+        update: {},
+      });
+      return { queued: true, eventId: event.id };
     }
     if (contest.locksAt > new Date() || !['SCHEDULED', 'OPEN', 'LOCKED', 'PENDING_RESULT', 'RESULT_PROPOSED'].includes(contest.status)) {
       throw new BadRequestException('Contest must be locked before its result can be verified');
     }
 
-    await this.prisma.$transaction(async (tx) => {
+    const event = await this.prisma.$transaction(async (tx) => {
       await tx.contest.update({
         where: { id: contestId },
         data: {
@@ -89,8 +162,14 @@ export class AdminService {
           after: { status: ContestStatus.VERIFIED, verifiedResult: result as Prisma.InputJsonValue },
         },
       });
+      return this.outbox.enqueue(tx, {
+        eventType: 'CONTEST_RESULT_VERIFIED',
+        aggregateId: contestId,
+        payload: { contestId, scoringVersion: contest.scoringVersion },
+        dedupeKey,
+      });
     });
 
-    return this.scoring.scoreVerifiedContest(contestId);
+    return { queued: true, eventId: event.id };
   }
 }

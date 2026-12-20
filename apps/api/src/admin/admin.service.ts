@@ -1,8 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { ContestCategory, ContestStatus, Prisma } from '@prisma/client';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ContestCategory, ContestStatus, OutboxEventStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { OutboxService } from '../outbox/outbox.service';
 import { CreateContestDto } from './dto/create-contest.dto';
+import { ListOutboxEventsDto } from './dto/list-outbox-events.dto';
 
 @Injectable()
 export class AdminService {
@@ -56,6 +57,67 @@ export class AdminService {
         },
       });
       return contest;
+    });
+  }
+
+  async listOutboxEvents(query: ListOutboxEventsDto) {
+    const events = await this.prisma.outboxEvent.findMany({
+      where: query.status ? { status: query.status } : {},
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: query.limit,
+      ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
+      select: {
+        id: true,
+        eventType: true,
+        aggregateId: true,
+        payload: true,
+        status: true,
+        attempts: true,
+        availableAt: true,
+        lockedAt: true,
+        lockedBy: true,
+        lastError: true,
+        createdAt: true,
+        completedAt: true,
+      },
+    });
+    return {
+      items: events,
+      nextCursor: events.length === query.limit ? events[events.length - 1]?.id ?? null : null,
+    };
+  }
+
+  async replayDeadLetter(actorUserId: string, eventId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const event = await tx.outboxEvent.findUnique({ where: { id: eventId } });
+      if (!event) throw new NotFoundException('Outbox event not found');
+      if (event.status !== OutboxEventStatus.DEAD_LETTER) {
+        throw new ConflictException('Only dead-letter events can be replayed');
+      }
+      const updated = await tx.outboxEvent.updateMany({
+        where: { id: eventId, status: OutboxEventStatus.DEAD_LETTER },
+        data: {
+          status: OutboxEventStatus.PENDING,
+          attempts: 0,
+          availableAt: new Date(),
+          lockedAt: null,
+          lockedBy: null,
+          lastError: null,
+          completedAt: null,
+        },
+      });
+      if (updated.count !== 1) throw new ConflictException('Outbox event is no longer eligible for replay');
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId,
+          action: 'OUTBOX_EVENT_REPLAYED',
+          entityType: 'OUTBOX_EVENT',
+          entityId: eventId,
+          before: { status: event.status, attempts: event.attempts, lastError: event.lastError },
+          after: { status: OutboxEventStatus.PENDING, attempts: 0 },
+        },
+      });
+      return { queued: true, eventId };
     });
   }
 
